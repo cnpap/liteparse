@@ -212,7 +212,10 @@ fn read_jpeg_dimensions(data: &[u8]) -> Option<(u32, u32, u8)> {
 
 /// Rasterizes an SVG file to RGBA8 bytes + dimensions using resvg.
 fn rasterize_svg(data: &[u8]) -> Result<(Vec<u8>, u32, u32), LiteParseError> {
-    let opt = Options::default();
+    let mut opt = Options::default();
+    // SVG image references may name host files. Data URLs still use the
+    // existing in-memory resolver.
+    opt.image_href_resolver.resolve_string = Box::new(|_, _| None);
     let tree =
         Tree::from_data(data, &opt).map_err(|e| LiteParseError::Conversion(e.to_string()))?;
 

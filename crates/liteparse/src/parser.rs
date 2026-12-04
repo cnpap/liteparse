@@ -149,7 +149,7 @@ fn default_glyph_resolver() -> Option<std::sync::Arc<dyn crate::GlyphResolver>> 
 pub(crate) struct ResolvedInput {
     input: PdfInput,
     #[cfg(not(target_arch = "wasm32"))]
-    guard: conversion::PdfInputGuard,
+    guard: Option<conversion::PdfInputGuard>,
 }
 
 impl ResolvedInput {
@@ -158,7 +158,9 @@ impl ResolvedInput {
     fn is_converted(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.guard.is_converted()
+            self.guard
+                .as_ref()
+                .is_some_and(conversion::PdfInputGuard::is_converted)
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -185,6 +187,7 @@ impl ResolvedInput {
 #[derive(Clone)]
 pub struct LiteParse {
     config: LiteParseConfig,
+    embedded: bool,
     /// Optional caller-provided OCR engine. When set, this overrides the
     /// built-in selection logic (HTTP OCR / Tesseract). This is the primary
     /// mechanism for plugging an OCR engine in environments without the
@@ -250,10 +253,32 @@ impl LiteParse {
     pub fn new(config: LiteParseConfig) -> Self {
         Self {
             config,
+            embedded: false,
             ocr_engine_override: None,
             table_net_override: None,
             glyph_resolver: default_glyph_resolver(),
         }
+    }
+
+    /// Create a parser for a host that supplies PDF bytes and explicit resources.
+    /// The host owns format conversion, file output, and OCR transport.
+    pub fn embedded(config: LiteParseConfig) -> Result<Self, LiteParseError> {
+        if config.image_output_dir.is_some()
+            || config.table_model.is_some()
+            || config.tessdata_path.is_some()
+            || config.ocr_server_url.is_some()
+        {
+            return Err(LiteParseError::Config(
+                "embedded parsing requires caller-provided resources".into(),
+            ));
+        }
+        Ok(Self {
+            config,
+            embedded: true,
+            ocr_engine_override: None,
+            table_net_override: None,
+            glyph_resolver: None,
+        })
     }
 
     /// Override the OCR engine. When set, the engine is used regardless of
@@ -300,7 +325,7 @@ impl LiteParse {
     fn open_document<'lib>(
         &self,
         lib: &'lib Library,
-        input: &PdfInput,
+        input: &'lib PdfInput,
         password: Option<&str>,
     ) -> Result<pdfium::Document<'lib>, LiteParseError> {
         stages::open(
@@ -423,6 +448,9 @@ impl LiteParse {
     /// OCRia-nano backend) the installed package's. Loaded once per process.
     pub fn layout_model(&self) -> Option<&'static crate::table_model::net::TableNet> {
         self.table_net_override.or_else(|| {
+            if self.embedded {
+                return None;
+            }
             self.config
                 .effective_table_model()
                 .and_then(|p| stages::load_layout_model(std::path::Path::new(&p)))
@@ -438,6 +466,11 @@ impl LiteParse {
         }
         if let Some(engine) = self.ocr_engine_override.clone() {
             return Ok(Some(engine));
+        }
+        if self.embedded {
+            return Err(LiteParseError::Config(
+                "embedded OCR requires a caller-provided engine".into(),
+            ));
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -501,12 +534,7 @@ impl LiteParse {
 
         let t0 = web_time::Instant::now();
 
-        #[cfg(not(target_arch = "wasm32"))]
-        let (validated_input, _guard) =
-            conversion::resolve_pdf_input(input, self.config.password.as_deref(), false).await?;
-
-        #[cfg(target_arch = "wasm32")]
-        let validated_input = input;
+        let resolved = self.resolve_input(input, false).await?;
 
         // Determine which pages to extract
         let target_pages = self.resolve_target_pages()?;
@@ -519,7 +547,7 @@ impl LiteParse {
 
         let (mut pages, mut page_complexities) = {
             let lib = Library::init();
-            let document = self.open_document(&lib, &validated_input, password)?;
+            let document = self.open_document(&lib, &resolved.input, password)?;
 
             // Complexity deliberately runs against the flattened document: once
             // widget text lives in the content stream it is genuinely within
@@ -618,7 +646,7 @@ impl LiteParse {
     /// in-memory PDF data (e.g. from a network response or Node.js Buffer).
     pub async fn parse_input(&self, input: PdfInput) -> Result<ParseResult, LiteParseError> {
         self.validate_output_config()?;
-        let resolved = self.resolve_input(input).await?;
+        let resolved = self.resolve_input(input, false).await?;
         let target_pages = self.resolve_target_pages()?;
         self.parse_resolved(
             &resolved,
@@ -640,7 +668,7 @@ impl LiteParse {
         on_ocr_page: &OcrPageCallback<'_>,
     ) -> Result<ParseResult, LiteParseError> {
         self.validate_output_config()?;
-        let resolved = self.resolve_input(input).await?;
+        let resolved = self.resolve_input(input, false).await?;
         let target_pages = self.resolve_target_pages()?;
         self.parse_resolved(
             &resolved,
@@ -657,13 +685,44 @@ impl LiteParse {
     ///
     /// Split out of [`LiteParse::parse_input`] so [`ParseSession`] can pay the
     /// conversion cost once and reuse the result for every page batch.
-    async fn resolve_input(&self, input: PdfInput) -> Result<ResolvedInput, LiteParseError> {
+    async fn resolve_input(
+        &self,
+        input: PdfInput,
+        #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] reject_text_formats: bool,
+    ) -> Result<ResolvedInput, LiteParseError> {
+        if self.embedded {
+            let PdfInput::Bytes(bytes) = &input else {
+                return Err(LiteParseError::Config(
+                    "embedded parsing requires PDF bytes".into(),
+                ));
+            };
+            if bytes.len() > i32::MAX as usize
+                || !bytes[..bytes.len().min(1024)]
+                    .windows(5)
+                    .any(|header| header == b"%PDF-")
+            {
+                return Err(LiteParseError::Conversion(
+                    "invalid embedded PDF input".into(),
+                ));
+            }
+            return Ok(ResolvedInput {
+                input,
+                #[cfg(not(target_arch = "wasm32"))]
+                guard: None,
+            });
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let (input, guard) =
-                conversion::resolve_pdf_input(input, self.config.password.as_deref(), false)
-                    .await?;
-            Ok(ResolvedInput { input, guard })
+            let (input, guard) = conversion::resolve_pdf_input(
+                input,
+                self.config.password.as_deref(),
+                reject_text_formats,
+            )
+            .await?;
+            Ok(ResolvedInput {
+                input,
+                guard: Some(guard),
+            })
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -865,6 +924,9 @@ impl LiteParse {
             }
             #[cfg(target_arch = "wasm32")]
             let repaired_input: Option<crate::types::PdfInput> = None;
+            // Close documents before returning the repaired input they borrow.
+            drop(pristine_document);
+            drop(document);
             // `lib` is dropped here, releasing the PDFium lock.
             (
                 pages,
@@ -1349,24 +1411,10 @@ impl LiteParse {
         input: PdfInput,
         page_numbers: Option<Vec<u32>>,
     ) -> Result<Vec<ScreenshotResult>, LiteParseError> {
-        let log = |msg: &str| {
-            if !self.config.quiet {
-                eprintln!("{}", msg);
-            }
-        };
-
-        let (validated_input, _guard) =
-            conversion::resolve_pdf_input(input, self.config.password.as_deref(), true).await?;
-
-        if let PdfInput::Path(ref path) = validated_input
-            && !conversion::is_pdf(path)
-        {
-            log("[liteparse] converted input to PDF for screenshot rendering");
-        }
-
-        let lib = Library::init();
+        let resolved = self.resolve_input(input, true).await?;
+        let lib = Library::try_init()?;
         let document =
-            self.open_document(&lib, &validated_input, self.config.password.as_deref())?;
+            self.open_document(&lib, &resolved.input, self.config.password.as_deref())?;
         stages::screenshots(
             &document,
             page_numbers.as_deref(),
@@ -1399,7 +1447,7 @@ impl LiteParse {
             ));
         }
 
-        let input = self.resolve_input(input).await?;
+        let input = self.resolve_input(input, false).await?;
         // One cheap open (a few ms even for a 100 MB file — PDFium maps the
         // file and parses the xref rather than reading it) so the caller knows
         // the page count before the first batch is parsed, and so the

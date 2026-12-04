@@ -138,11 +138,13 @@ impl Library {
         })
     }
 
-    pub fn load_document_from_bytes(
-        &self,
-        data: &[u8],
+    /// Open a PDF backed by a buffer that stays borrowed until the document closes.
+    pub fn load_document_from_bytes<'doc>(
+        &'doc self,
+        data: &'doc [u8],
         password: Option<&str>,
-    ) -> Result<Document<'_>, PdfiumError> {
+    ) -> Result<Document<'doc>, PdfiumError> {
+        let length = i32::try_from(data.len()).map_err(|_| PdfiumError::OperationFailed)?;
         let c_password = password
             .map(|p| CString::new(p).map_err(|_| PdfiumError::OperationFailed))
             .transpose()?;
@@ -150,7 +152,7 @@ impl Library {
         let handle = unsafe {
             ffi!(FPDF_LoadMemDocument(
                 data.as_ptr() as *const std::ffi::c_void,
-                data.len() as i32,
+                length,
                 c_password.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
             ))
         };
@@ -159,10 +161,6 @@ impl Library {
             return Err(PdfiumError::from_last_error());
         }
 
-        // SAFETY: pdfium requires the data buffer to outlive the document.
-        // The caller must ensure `data` lives long enough. For owned data,
-        // consider passing a Vec and having the Document hold it.
-        // For now, this is the caller's responsibility.
         Ok(Document {
             handle,
             page_user_units: if Self::user_unit_api_available() {

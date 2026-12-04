@@ -8,11 +8,23 @@ const TESSDATA_BASE_URL: &str = "https://github.com/tesseract-ocr/tessdata_best/
 
 pub struct TesseractOcrEngine {
     tessdata_path: Option<String>,
+    download: bool,
 }
 
 impl TesseractOcrEngine {
     pub fn new(tessdata_path: Option<String>) -> Self {
-        Self { tessdata_path }
+        Self {
+            tessdata_path,
+            download: true,
+        }
+    }
+
+    /// Use only the explicitly supplied model directory. Missing models fail locally.
+    pub fn offline(tessdata_path: String) -> Self {
+        Self {
+            tessdata_path: Some(tessdata_path),
+            download: false,
+        }
     }
 
     fn normalize_language_code(lang: &str) -> &str {
@@ -85,7 +97,12 @@ impl OcrEngine for TesseractOcrEngine {
 
             let resolved_path = tessdata_path.unwrap_or_else(default_tessdata_dir);
             for code in language.split('+') {
-                ensure_traineddata(Path::new(&resolved_path), code).await?;
+                let dir = Path::new(&resolved_path);
+                if self.download {
+                    ensure_traineddata(dir, code).await?;
+                } else if !dir.join(format!("{code}.traineddata")).is_file() {
+                    return Err(format!("missing Tesseract model for {code}").into());
+                }
             }
             api.init(&resolved_path, &language)?;
 

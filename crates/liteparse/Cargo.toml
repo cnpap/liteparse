@@ -14,6 +14,14 @@ name = "liteparse"
 name = "lit"
 path = "src/main.rs"
 
+[[bin]]
+name = "lit-convert"
+path = "src/convert/main.rs"
+
+[[bin]]
+name = "lit-parse-worker"
+path = "src/worker/main.rs"
+
 [features]
 # ocria-nano adds `lit models` and the opt-in backend; its models and ONNX Runtime are only
 # downloaded by `lit models pull` (nothing is linked or bundled).
@@ -28,7 +36,7 @@ oar-ocr-webgpu = ["oar-ocr", "oar-ocr/webgpu"]
 oar-ocr-openvino = ["oar-ocr", "oar-ocr/openvino"]
 tesseract = ["dep:tesseract-rs"]
 # LiteParse's own OCR models in-process; ONNX Runtime is loaded at run time, not linked.
-ocria-nano = ["dep:ort", "dep:unicode-bidi", "dep:sha2", "dep:tar", "dep:zip"]
+ocria-nano = ["dep:ort", "dep:unicode-bidi", "dep:sha2", "dep:tar"]
 # ocria-nano in the WebAssembly build: the same engine on tract (pure Rust), models passed in
 # as bytes (no `lit models pull`, no ONNX Runtime). Only takes effect on wasm32.
 ocria-nano-wasm = ["dep:tract-onnx", "dep:getrandom", "dep:unicode-bidi", "dep:sha2"]
@@ -73,7 +81,9 @@ oar-ocr = { version = "0.8", optional = true }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"], optional = true }
 tar = { version = "0.4.46", default-features = false, optional = true }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart", "json"], optional = true }
-zip = { version = "9.8.1", default-features = false, features = ["deflate"], optional = true }
+zip = { version = "9.8.1", default-features = false, features = ["deflate"] }
+calamine = "0.39.0"
+roxmltree = "0.21"
 rmp = "0.8"
 tokio = { version = "1.52.3", features = ["rt-multi-thread", "fs", "process"] }
 
@@ -81,6 +91,9 @@ tokio = { version = "1.52.3", features = ["rt-multi-thread", "fs", "process"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # tract-onnx-opl pulls rand -> getrandom, which in the browser needs its JS backend
 getrandom = { version = "0.4", features = ["wasm_js"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 serial_test = "3"
