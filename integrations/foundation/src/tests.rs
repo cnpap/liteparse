@@ -1,6 +1,7 @@
 use std::{fs, io, net::TcpListener, os::unix::fs::PermissionsExt};
 
-/// Run a probe through the same launcher that runs PDFium in production.
+/// 使用生产解析器相同的启动器运行探针。
+/// 验证进程只能访问显式挂载的文件，并且无法访问宿主网络。
 #[tokio::test]
 async fn parser_cannot_access_host_file_or_network() -> io::Result<()> {
     let host = tempfile::tempdir()?;
@@ -25,7 +26,7 @@ async fn parser_cannot_access_host_file_or_network() -> io::Result<()> {
     .await?;
     assert_eq!(result, b"isolated");
 
-    // A native worker killed by a signal must produce a regular request error.
+    // 原生 worker 被信号终止时，应返回普通请求错误。
     fs::write(&probe, b"#!/usr/bin/bash\nkill -KILL $$\n")?;
     let error = super::parse(&probe, &secret, Vec::new(), super::Mode::Layout, None)
         .await
@@ -34,7 +35,7 @@ async fn parser_cannot_access_host_file_or_network() -> io::Result<()> {
     Ok(())
 }
 
-/// A descendant holding stdout open must not bypass the job deadline.
+/// 子进程持续占用输出管道时，请求仍应遵守任务时限。
 #[tokio::test]
 async fn parser_times_out_with_open_pipe() -> io::Result<()> {
     use std::time::Duration;
@@ -55,7 +56,7 @@ async fn parser_times_out_with_open_pipe() -> io::Result<()> {
     Ok(())
 }
 
-/// Cancellation closes the actual launcher and its descendant's output pipe.
+/// 取消请求时应关闭真实启动进程和后代进程的输出管道。
 #[tokio::test]
 async fn cancelling_parser_closes_descendant_pipe() -> io::Result<()> {
     use std::{process::Stdio, time::Duration};
@@ -77,7 +78,7 @@ async fn cancelling_parser_closes_descendant_pipe() -> io::Result<()> {
         let mut ready = [0; 5];
         stdout.read_exact(&mut ready).await?;
         assert_eq!(&ready, b"ready");
-        // Dropping the request drops the launcher handle in the same way.
+        // 丢弃启动进程句柄，模拟请求取消时的清理过程。
         drop(child);
         assert_eq!(stdout.read(&mut ready).await?, 0);
         Ok(())

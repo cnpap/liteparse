@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+  xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+  xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+  office:mimetype="application/vnd.oasis.opendocument.text" office:version="1.2">
+  <office:body><office:text>
+    <text:h text:outline-level="1">Foundation document marker</text:h>
+    <table:table table:name="Summary">
+      <table:table-column table:number-columns-repeated="2"/>
+      <table:table-row>
+        <table:table-cell office:value-type="string"><text:p>Item</text:p></table:table-cell>
+        <table:table-cell office:value-type="string"><text:p>A &amp; B</text:p><text:p>Second paragraph</text:p></table:table-cell>
+      </table:table-row>
+    </table:table>
+    <text:p>Tail</text:p>
+  </office:text></office:body>
+</office:document>

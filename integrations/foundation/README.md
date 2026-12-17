@@ -1,4 +1,4 @@
-# LiteParse for Foundation Bash
+# LiteParse Foundation plugin
 
 Build both workers from the LiteParse checkout. Install the two executables
 and libpdfium.so at absolute, deployment-owned paths. Linux needs bubblewrap
@@ -7,9 +7,25 @@ Office conversion also needs LibreOffice Writer, Calc and Impress.
 
     cargo build --locked -p liteparse --no-default-features --bin lit-convert --bin lit-parse-worker
 
-Enable the Bash package's liteparse feature and register its LiteParsePlugin
-in SessionOptions.plugins. Configure the absolute paths to both executables
-and libpdfium.so. Share clones across sessions to share the concurrency limit.
+Add `liteparse-foundation` from this repository to the application that already
+uses Foundation Bash. Register `LiteParsePlugin` in `SessionOptions.plugins` and
+provide absolute paths to both executables and libpdfium.so. Clones share the
+plugin's concurrency limit.
+
+```toml
+liteparse-foundation = { git = "https://github.com/cnpap/liteparse.git" }
+```
+
+```rust,ignore
+use liteparse_foundation::LiteParsePlugin;
+use std::path::PathBuf;
+
+let plugin = LiteParsePlugin::new(
+    PathBuf::from("/opt/liteparse/lit-convert"),
+    PathBuf::from("/opt/liteparse/lit-parse-worker"),
+    PathBuf::from("/opt/liteparse/deps/libpdfium.so"),
+)?;
+```
 
     lit parse /work/sample.pdf | cat
     lit parse report.docx --output result.json
@@ -72,11 +88,11 @@ the document integration test passed in a systemd user scope with
 MemoryMax=3G, CPUQuota=200%, and TasksMax=64. Size these limits for the actual
 service and its concurrent workloads.
 
-Run the sandbox tests from this repository:
+Run the sandbox and Foundation Bash integration tests from the LiteParse checkout:
 
     cargo test --locked --manifest-path integrations/foundation/Cargo.toml
 
-To test Bash end to end, set LITEPARSE_TEST_BIN to the directory containing the
-built workers and deps/libpdfium.so, then run this from rs-foundation:
-
-    cargo test --locked -p bash --features liteparse --test liteparse
+Set `LITEPARSE_TEST_BIN` to the directory containing the built workers and
+`deps/libpdfium.so` before running the integration tests. The Bash test also
+needs LibreOffice, bubblewrap, prlimit, and Tesseract's `eng` and `chi_sim`
+models. Set `LITEPARSE_TEST_TESSDATA` to use a different model directory.

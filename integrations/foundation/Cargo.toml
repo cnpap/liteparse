@@ -2,12 +2,31 @@
 name = "liteparse-foundation"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.96"
+license = "PolyForm-Internal-Use-1.0.0"
+repository = "https://github.com/cnpap/liteparse"
 publish = false
 
 [workspace]
 
-[dependencies]
-tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "time"] }
+[lints.rust]
+unsafe_code = "forbid"
+
+[patch.crates-io]
+deno_permissions = { git = "https://github.com/cnpap/rs-foundation.git", rev = "444a718d47d4108bb48e58524013b9f2158936a7" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+async-trait = "=0.1.92"
+bash = { git = "https://github.com/cnpap/rs-foundation.git", rev = "444a718d47d4108bb48e58524013b9f2158936a7" }
+clap = { version = "4.5.55", features = ["derive"] }
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+vfs = { git = "https://github.com/cnpap/rs-foundation.git", rev = "444a718d47d4108bb48e58524013b9f2158936a7", default-features = false }
 
 [dev-dependencies]
+foundation = { git = "https://github.com/cnpap/rs-foundation.git", rev = "444a718d47d4108bb48e58524013b9f2158936a7" }
+opentelemetry = { version = "0.32", default-features = false, features = ["trace"] }
+serde_json = "1"
+test-support = { git = "https://github.com/cnpap/rs-foundation.git", rev = "444a718d47d4108bb48e58524013b9f2158936a7" }
 tempfile = "3"
+vfs = { git = "https://github.com/cnpap/rs-foundation.git", rev = "444a718d47d4108bb48e58524013b9f2158936a7", default-features = false, features = ["services-fs", "services-memory"] }

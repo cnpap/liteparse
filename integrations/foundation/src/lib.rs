@@ -1,5 +1,9 @@
 //! 在隔离进程中转换 Office 文档并解析 PDF。
 
+#[cfg(target_os = "linux")]
+mod models;
+#[cfg(target_os = "linux")]
+mod plugin;
 mod sandbox;
 
 use sandbox::parser_command;
@@ -9,12 +13,17 @@ use tokio::{
     process::Command,
 };
 
+/// Foundation Bash 的 LiteParse 命令插件。
+/// 创建后注册到 Bash 会话，文档读写继续使用当前请求的 VFS 权限。
+#[cfg(target_os = "linux")]
+pub use plugin::LiteParsePlugin;
+
 /// 每次请求允许传入和返回的最大字节数。
-pub const MAX_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 /// 决定解析进程返回版面、截图或 Office 结构。
 /// 截图模式只处理指定的一页。
-pub enum Mode {
+pub(crate) enum Mode {
     Layout,
     Page(std::num::NonZeroU32),
     Docx,
@@ -23,7 +32,11 @@ pub enum Mode {
 
 /// 将已获授权的 Office 文档送入转换进程。
 /// 从标准输出收取 PDF，并限制转换时间和输出大小。
-pub async fn convert(executable: &Path, format: &str, bytes: Vec<u8>) -> io::Result<Vec<u8>> {
+pub(crate) async fn convert(
+    executable: &Path,
+    format: &str,
+    bytes: Vec<u8>,
+) -> io::Result<Vec<u8>> {
     let limit = MAX_BYTES.to_string();
     let mut command = Command::new(executable);
     command.args([format, "--input-bytes", &limit, "--pdf-bytes", &limit]);
@@ -38,7 +51,7 @@ pub async fn convert(executable: &Path, format: &str, bytes: Vec<u8>) -> io::Res
 
 /// 为每次请求启动独立的进程和网络命名空间。
 /// 原生解析器只获取文档字节、运行库和已授权的模型。
-pub async fn parse(
+pub(crate) async fn parse(
     executable: &Path,
     pdfium: &Path,
     bytes: Vec<u8>,
